@@ -15,6 +15,7 @@ namespace zehnder {
 #define FAN_TX_RETRIES 10       // Retry transmission 10 times if no reply is received
 #define FAN_TTL 250             // 0xFA, default time-to-live for a frame
 #define FAN_REPLY_TIMEOUT 1000  // Wait 500ms for receiving a reply when doing a network scan
+#define FAN_KEEPALIVE_INTERVAL 20000  // ComfoFan S drops the fan ~30s after the last command
 
 /* Fan device types */
 enum {
@@ -141,6 +142,7 @@ class ZehnderRF : public Component, public fan::Fan {
   Config config_;
 
   uint32_t lastFanQuery_{0};
+  uint32_t lastKeepAlive_{0};
   std::function<void(void)> onReceiveTimeout_ = NULL;
 
   uint32_t msgSendTime_{0};

@@ -54,6 +54,10 @@ jobs:
           bin=$(find .esphome/build -name firmware.factory.bin | head -n1)
           [[ -n "$bin" ]] || { echo "::error::factory bin not found"; exit 1; }
           cp "$bin" "dist/${DEVICE}-${project_version}.factory.bin"
+          # App-only image, for flashing at 0x10000 to keep Wi-Fi + pairing across updates.
+          app=$(find .esphome/build -name firmware.bin | head -n1)
+          [[ -n "$app" ]] || { echo "::error::app bin not found"; exit 1; }
+          cp "$app" "dist/${DEVICE}-${project_version}.bin"
 
       - uses: actions/upload-artifact@v7
         with:

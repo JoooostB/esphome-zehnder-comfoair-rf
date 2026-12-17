@@ -11,6 +11,11 @@
 - Record the commanded speed on a ComfoFan S so the host config's reconciliation loop no longer
   re-broadcasts the speed every few seconds (which stuttered the fan), and always send a ComfoFan
   S speed as a single plain voltage hold rather than alternating voltage and timer frames.
+- Refresh the voltage on a ComfoFan S about every 20s while the fan runs: the unit drops the fan
+  roughly 30s after the last command, so a clean keep-alive keeps it running without the old
+  noisy re-broadcast.
+- CI now also publishes an app-only `firmware.bin` (flash at 0x10000) that keeps Wi-Fi and the
+  pairing across updates, alongside the full `.factory.bin`.
 
 ## v1.0.0 (unreleased)
 
