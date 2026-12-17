@@ -15,7 +15,8 @@ namespace zehnder {
 #define FAN_TX_RETRIES 10       // Retry transmission 10 times if no reply is received
 #define FAN_TTL 250             // 0xFA, default time-to-live for a frame
 #define FAN_REPLY_TIMEOUT 1000  // Wait 500ms for receiving a reply when doing a network scan
-#define FAN_KEEPALIVE_INTERVAL 20000  // ComfoFan S drops the fan ~30s after the last command
+#define FAN_HOLD_TIMER 60         // ComfoFan S: hold a speed with a 60-minute timer frame (0x03)
+#define FAN_HOLD_REFRESH 3000000  // Re-send that hold ~every 50 min, before the timer lapses
 
 /* Fan device types */
 enum {

@@ -11,9 +11,10 @@
 - Record the commanded speed on a ComfoFan S so the host config's reconciliation loop no longer
   re-broadcasts the speed every few seconds (which stuttered the fan), and always send a ComfoFan
   S speed as a single plain voltage hold rather than alternating voltage and timer frames.
-- Refresh the voltage on a ComfoFan S about every 20s while the fan runs: the unit drops the fan
-  roughly 30s after the last command, so a clean keep-alive keeps it running without the old
-  noisy re-broadcast.
+- Hold a ComfoFan S speed with a single long timer frame (0x03, 60 min) and refresh it only
+  shortly before it lapses (~every 50 min). A plain voltage command lapses after ~30s, and
+  re-sending any command to a running fan restarts it; the long timer keeps the fan running
+  with a re-send rare enough that its brief disturbance is not noticeable.
 - CI publishes an app-only image (`.app.bin`, flash at 0x10000) when the build emits one, so an
   update can keep Wi-Fi and the pairing instead of re-pairing; the full `.factory.bin` stays too.
 

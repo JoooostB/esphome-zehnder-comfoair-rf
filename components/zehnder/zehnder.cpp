@@ -208,12 +208,11 @@ void ZehnderRF::loop(void) {
       if (newSetting == true) {
         this->setSpeed(newSpeed, newTimer);
       } else if (this->model_ == MODEL_COMFOFAN_S) {
-        // A ComfoFan S is disturbed by the periodic query (0x10 is "query with repeat", which
-        // makes the unit retransmit), so we don't poll it. But it also drops the fan ~30s after
-        // the last command, so while the fan is running we refresh the current voltage before
-        // that lapse. One clean frame well under the window, not the host config's noisy 5s
-        // re-broadcast.
-        if (this->state && (this->speed > 0) && ((millis() - this->lastKeepAlive_) > FAN_KEEPALIVE_INTERVAL)) {
+        // A ComfoFan S is disturbed by the periodic query (0x10 is "query with repeat"), so we
+        // don't poll it. We hold a speed with a long timer frame instead; re-send it shortly
+        // before it lapses so the fan keeps running, but rarely enough that the brief
+        // disturbance of a re-send is not noticeable.
+        if (this->state && (this->speed > 0) && ((millis() - this->lastKeepAlive_) > FAN_HOLD_REFRESH)) {
           this->setSpeed(this->speed, 0);
         }
       } else {
@@ -550,13 +549,21 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
     pFrame->ttl = FAN_TTL;
 
     if (this->model_ == MODEL_COMFOFAN_S) {
-      // A ComfoFan S holds a speed set as a voltage/percentage (0x01); a preset (0x02)
-      // reverts, and alternating a timer frame (0x03) with voltage frames makes it stutter.
-      // A boost's duration is handled in software (the host config counts down and then
-      // commands speed 1), so always send a single, plain voltage hold.
-      pFrame->command = FAN_FRAME_SETVOLTAGE;
-      pFrame->parameter_count = sizeof(RfPayloadFanSetVoltage);
-      pFrame->payload.setVoltage.voltage = speedToVoltage(speed);
+      if (speed == 0) {
+        // Off: a plain voltage-0 frame. No hold is needed; the fan lapses to off anyway.
+        pFrame->command = FAN_FRAME_SETVOLTAGE;
+        pFrame->parameter_count = sizeof(RfPayloadFanSetVoltage);
+        pFrame->payload.setVoltage.voltage = speedToVoltage(speed);
+      } else {
+        // A ComfoFan S only holds a speed for the life of a timer frame (0x03); a plain
+        // voltage/preset lapses after ~30s, and re-sending to a running fan restarts it. So
+        // hold with one long timer and refresh it rarely (see loop()). A boost's own duration
+        // is counted down in the host config, which drops the fan to speed 1 when it ends.
+        pFrame->command = FAN_FRAME_SETTIMER;
+        pFrame->parameter_count = sizeof(RfPayloadFanSetTimer);
+        pFrame->payload.setTimer.speed = speed;
+        pFrame->payload.setTimer.timer = FAN_HOLD_TIMER;
+      }
     } else if (timer == 0) {
       pFrame->command = FAN_FRAME_SETSPEED;
       pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
