@@ -50,6 +50,15 @@ enum {
   FAN_SPEED_MAX = 0x04
 };  // Max:    100% or 10.0 volt
 
+/* Ventilation unit models. They speak the same RF protocol but differ in how a
+   permanent speed is set: a ComfoAir takes a speed preset (0x02), while a
+   ComfoFan S only holds a speed set as a voltage/percentage (0x01) and reverts
+   when sent a preset. */
+enum ZehnderModel {
+  MODEL_COMFOAIR = 0,
+  MODEL_COMFOFAN_S = 1,
+};
+
 #define NETWORK_LINK_ID 0xA55A5AA5
 #define NETWORK_DEFAULT_ID 0xE7E7E7E7
 #define FAN_JOIN_DEFAULT_TIMEOUT 10000
@@ -68,6 +77,8 @@ class ZehnderRF : public Component, public fan::Fan {
   void set_update_interval(const uint32_t interval) { interval_ = interval; }
 
   void set_channel(const uint16_t channel) { channel_ = channel; }
+
+  void set_model(const ZehnderModel model) { model_ = model; }
 
   void dump_config() override;
 
@@ -114,6 +125,7 @@ class ZehnderRF : public Component, public fan::Fan {
   nrf905::nRF905 *rf_;
   uint32_t interval_;
   uint16_t channel_{118};
+  ZehnderModel model_{MODEL_COMFOAIR};
 
   uint8_t _txFrame[FAN_FRAMESIZE];
 

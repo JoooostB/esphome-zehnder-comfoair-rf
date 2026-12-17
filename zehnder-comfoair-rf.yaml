@@ -95,6 +95,9 @@ fan:
     nrf905: nrf905_rf
     update_interval: 60s
     # Optional `channel:` (nRF905 channel, default 118 = 868.4 MHz).
+    # `model:` comfoair (default) or comfofan_s. A ComfoFan S needs voltage-based
+    # speed control, otherwise the speed reverts shortly after being set.
+    model: comfofan_s
 
 # ---------------------------------------------------------------------------
 # Buyer-facing housekeeping

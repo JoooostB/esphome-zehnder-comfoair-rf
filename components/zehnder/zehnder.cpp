@@ -32,6 +32,10 @@ typedef struct __attribute__((packed)) {
 } RfPayloadFanSetSpeed;
 
 typedef struct __attribute__((packed)) {
+  uint8_t voltage;
+} RfPayloadFanSetVoltage;
+
+typedef struct __attribute__((packed)) {
   uint8_t speed;
   uint8_t timer;
 } RfPayloadFanSetTimer;
@@ -47,6 +51,7 @@ typedef struct __attribute__((packed)) {
 
   union {
     uint8_t parameters[9];                           // 0x07 - 0x0F Depends on command
+    RfPayloadFanSetVoltage setVoltage;               // Command 0x01
     RfPayloadFanSetSpeed setSpeed;                   // Command 0x02
     RfPayloadFanSetTimer setTimer;                   // Command 0x03
     RfPayloadNetworkJoinRequest networkJoinRequest;  // Command 0x04
@@ -386,9 +391,16 @@ void ZehnderRF::rfHandleReceived(const uint8_t *const pData, const uint8_t dataL
             ESP_LOGD(TAG, "Received fan settings; speed: 0x%02X voltage: %i timer: %i",
                      pResponse->payload.fanSettings.speed, pResponse->payload.fanSettings.voltage,
                      pResponse->payload.fanSettings.timer);
-            this->rfComplete();
 
             this->rfComplete();
+
+            if (this->model_ == MODEL_COMFOFAN_S) {
+              // The settings frame is the ComfoFan S's acknowledgement; it needs no
+              // further reply. The 0x05 frame below is an undocumented ComfoAir-only
+              // step and makes the ComfoFan S revert the speed.
+              this->state_ = StateIdle;
+              break;
+            }
 
             (void) memset(this->_txFrame, 0, FAN_FRAMESIZE);  // Clear frame data
 
@@ -441,6 +453,22 @@ static uint8_t minmax(const uint8_t value, const uint8_t min, const uint8_t max)
     return max;
   } else {
     return value;
+  }
+}
+
+// Map a speed preset (0..4) to the voltage percentage a ComfoFan S expects.
+static uint8_t speedToVoltage(const uint8_t speed) {
+  switch (speed) {
+    case FAN_SPEED_LOW:
+      return 30;
+    case FAN_SPEED_MEDIUM:
+      return 60;
+    case FAN_SPEED_HIGH:
+      return 90;
+    case FAN_SPEED_MAX:
+      return 100;
+    default:  // FAN_SPEED_AUTO / off
+      return 0;
   }
 }
 
@@ -504,9 +532,17 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
     pFrame->ttl = FAN_TTL;
 
     if (timer == 0) {
-      pFrame->command = FAN_FRAME_SETSPEED;
-      pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
-      pFrame->payload.setSpeed.speed = speed;
+      if (this->model_ == MODEL_COMFOFAN_S) {
+        // A ComfoFan S only holds a speed set as a voltage/percentage (0x01); a
+        // speed preset (0x02) is applied briefly and then reverts.
+        pFrame->command = FAN_FRAME_SETVOLTAGE;
+        pFrame->parameter_count = sizeof(RfPayloadFanSetVoltage);
+        pFrame->payload.setVoltage.voltage = speedToVoltage(speed);
+      } else {
+        pFrame->command = FAN_FRAME_SETSPEED;
+        pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
+        pFrame->payload.setSpeed.speed = speed;
+      }
     } else {
       pFrame->command = FAN_FRAME_SETTIMER;
       pFrame->parameter_count = sizeof(RfPayloadFanSetTimer);
