@@ -8,6 +8,9 @@
 - Stop the periodic status query on a ComfoFan S: its query (0x10, "query with repeat") made the
   unit retransmit and briefly interrupted the fan every `update_interval`. The ComfoFan S now
   tracks state from its set-command acknowledgements instead of polling.
+- Record the commanded speed on a ComfoFan S so the host config's reconciliation loop no longer
+  re-broadcasts the speed every few seconds (which stuttered the fan), and always send a ComfoFan
+  S speed as a single plain voltage hold rather than alternating voltage and timer frames.
 
 ## v1.0.0 (unreleased)
 

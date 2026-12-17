@@ -525,6 +525,15 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
 
   ESP_LOGD(TAG, "Set speed: 0x%02X; Timer %u minutes", speed, timer);
 
+  if (this->model_ == MODEL_COMFOFAN_S) {
+    // Nothing polls the ComfoFan S for its state, so record the speed we are commanding.
+    // Otherwise the published/queried speed never matches the request and the host config's
+    // reconciliation loop re-broadcasts every few seconds, which stutters the fan.
+    this->state = speed > 0;
+    this->speed = speed;
+    this->publish_state();
+  }
+
   if (this->state_ == StateIdle) {
     (void) memset(this->_txFrame, 0, FAN_FRAMESIZE);  // Clear frame data
 
@@ -535,18 +544,18 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
     pFrame->tx_id = this->config_.fan_my_device_id;
     pFrame->ttl = FAN_TTL;
 
-    if (timer == 0) {
-      if (this->model_ == MODEL_COMFOFAN_S) {
-        // A ComfoFan S only holds a speed set as a voltage/percentage (0x01); a
-        // speed preset (0x02) is applied briefly and then reverts.
-        pFrame->command = FAN_FRAME_SETVOLTAGE;
-        pFrame->parameter_count = sizeof(RfPayloadFanSetVoltage);
-        pFrame->payload.setVoltage.voltage = speedToVoltage(speed);
-      } else {
-        pFrame->command = FAN_FRAME_SETSPEED;
-        pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
-        pFrame->payload.setSpeed.speed = speed;
-      }
+    if (this->model_ == MODEL_COMFOFAN_S) {
+      // A ComfoFan S holds a speed set as a voltage/percentage (0x01); a preset (0x02)
+      // reverts, and alternating a timer frame (0x03) with voltage frames makes it stutter.
+      // A boost's duration is handled in software (the host config counts down and then
+      // commands speed 1), so always send a single, plain voltage hold.
+      pFrame->command = FAN_FRAME_SETVOLTAGE;
+      pFrame->parameter_count = sizeof(RfPayloadFanSetVoltage);
+      pFrame->payload.setVoltage.voltage = speedToVoltage(speed);
+    } else if (timer == 0) {
+      pFrame->command = FAN_FRAME_SETSPEED;
+      pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
+      pFrame->payload.setSpeed.speed = speed;
     } else {
       pFrame->command = FAN_FRAME_SETTIMER;
       pFrame->parameter_count = sizeof(RfPayloadFanSetTimer);
