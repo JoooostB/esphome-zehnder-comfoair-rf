@@ -207,15 +207,10 @@ void ZehnderRF::loop(void) {
     case StateIdle:
       if (newSetting == true) {
         this->setSpeed(newSpeed, newTimer);
-      } else if (this->model_ == MODEL_COMFOFAN_S) {
-        // A ComfoFan S is disturbed by the periodic query (0x10 is "query with repeat"), so we
-        // don't poll it. We hold a speed with a long timer frame instead; re-send it shortly
-        // before it lapses so the fan keeps running, but rarely enough that the brief
-        // disturbance of a re-send is not noticeable.
-        if (this->state && (this->speed > 0) && ((millis() - this->lastKeepAlive_) > FAN_HOLD_REFRESH)) {
-          this->setSpeed(this->speed, 0);
-        }
-      } else {
+      } else if (this->model_ != MODEL_COMFOFAN_S) {
+        // A ComfoFan S is disturbed by the periodic query (0x10 is "query with repeat"), and it
+        // holds its timed boost on its own, so we neither poll nor re-send it: nothing to do
+        // here until the user acts.
         if ((millis() - this->lastFanQuery_) > this->interval_) {
           this->queryDevice();
         }
@@ -464,22 +459,6 @@ static uint8_t minmax(const uint8_t value, const uint8_t min, const uint8_t max)
   }
 }
 
-// Map a speed preset (0..4) to the voltage percentage a ComfoFan S expects.
-static uint8_t speedToVoltage(const uint8_t speed) {
-  switch (speed) {
-    case FAN_SPEED_LOW:
-      return 30;
-    case FAN_SPEED_MEDIUM:
-      return 60;
-    case FAN_SPEED_HIGH:
-      return 90;
-    case FAN_SPEED_MAX:
-      return 100;
-    default:  // FAN_SPEED_AUTO / off
-      return 0;
-  }
-}
-
 uint8_t ZehnderRF::createDeviceID(void) {
   uint8_t random = (uint8_t) random_uint32();
   // Generate random device_id; don't use 0x00 and 0xFF
@@ -549,21 +528,17 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
     pFrame->ttl = FAN_TTL;
 
     if (this->model_ == MODEL_COMFOFAN_S) {
-      if (speed == 0) {
-        // Off: a plain voltage-0 frame. No hold is needed; the fan lapses to off anyway.
-        pFrame->command = FAN_FRAME_SETVOLTAGE;
-        pFrame->parameter_count = sizeof(RfPayloadFanSetVoltage);
-        pFrame->payload.setVoltage.voltage = speedToVoltage(speed);
-      } else {
-        // A ComfoFan S only holds a speed for the life of a timer frame (0x03); a plain
-        // voltage/preset lapses after ~30s, and re-sending to a running fan restarts it. So
-        // hold with one long timer and refresh it rarely (see loop()). A boost's own duration
-        // is counted down in the host config, which drops the fan to speed 1 when it ends.
-        pFrame->command = FAN_FRAME_SETTIMER;
-        pFrame->parameter_count = sizeof(RfPayloadFanSetTimer);
-        pFrame->payload.setTimer.speed = speed;
-        pFrame->payload.setTimer.timer = FAN_HOLD_TIMER;
-      }
+      // A ComfoFan S is a timed-boost device: it honours a timer frame (0x03) from a timer
+      // remote and counts the duration down itself, holding the speed with no keep-alive. Send
+      // exactly what its own remote sends (confirmed from a captured working frame): identify as
+      // a timer remote (0x16) and broadcast (rx_id 0x00). The host config's software countdown
+      // returns the fan to its base speed when the boost ends.
+      pFrame->rx_id = FAN_TYPE_BROADCAST;       // 0x00, broadcast on the network
+      pFrame->tx_type = FAN_TYPE_TIMER_REMOTE;  // 0x16
+      pFrame->command = FAN_FRAME_SETTIMER;
+      pFrame->parameter_count = sizeof(RfPayloadFanSetTimer);
+      pFrame->payload.setTimer.speed = speed;
+      pFrame->payload.setTimer.timer = timer;
     } else if (timer == 0) {
       pFrame->command = FAN_FRAME_SETSPEED;
       pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
@@ -580,7 +555,6 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
       this->state_ = StateIdle;
     });
 
-    this->lastKeepAlive_ = millis();  // Any send resets the ComfoFan S keep-alive window
     newSetting = false;
     this->state_ = StateWaitSetSpeedResponse;
   } else {

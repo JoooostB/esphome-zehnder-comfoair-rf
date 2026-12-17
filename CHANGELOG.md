@@ -11,10 +11,10 @@
 - Record the commanded speed on a ComfoFan S so the host config's reconciliation loop no longer
   re-broadcasts the speed every few seconds (which stuttered the fan), and always send a ComfoFan
   S speed as a single plain voltage hold rather than alternating voltage and timer frames.
-- Hold a ComfoFan S speed with a single long timer frame (0x03, 60 min) and refresh it only
-  shortly before it lapses (~every 50 min). A plain voltage command lapses after ~30s, and
-  re-sending any command to a running fan restarts it; the long timer keeps the fan running
-  with a re-send rare enough that its brief disturbance is not noticeable.
+- Drive a ComfoFan S the way its own remote does: a ComfoFan S is a timed-boost device, so send
+  the speed as a timer frame (0x03) identifying as a timer remote (tx_type 0x16) and broadcast
+  (rx_id 0x00). The unit counts the timer down itself, so the speed holds with no keep-alive and
+  no stutter. Confirmed against a captured working frame.
 - CI publishes an app-only image (`.app.bin`, flash at 0x10000) when the build emits one, so an
   update can keep Wi-Fi and the pairing instead of re-pairing; the full `.factory.bin` stays too.
 

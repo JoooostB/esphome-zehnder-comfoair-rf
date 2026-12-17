@@ -15,14 +15,13 @@ namespace zehnder {
 #define FAN_TX_RETRIES 10       // Retry transmission 10 times if no reply is received
 #define FAN_TTL 250             // 0xFA, default time-to-live for a frame
 #define FAN_REPLY_TIMEOUT 1000  // Wait 500ms for receiving a reply when doing a network scan
-#define FAN_HOLD_TIMER 60         // ComfoFan S: hold a speed with a 60-minute timer frame (0x03)
-#define FAN_HOLD_REFRESH 3000000  // Re-send that hold ~every 50 min, before the timer lapses
 
 /* Fan device types */
 enum {
   FAN_TYPE_BROADCAST = 0x00,       // Broadcast to all devices
   FAN_TYPE_MAIN_UNIT = 0x01,       // Fans
   FAN_TYPE_REMOTE_CONTROL = 0x03,  // Remote controls
+  FAN_TYPE_TIMER_REMOTE = 0x16,    // Timer RF remote (sends timed boosts)
   FAN_TYPE_CO2_SENSOR = 0x18
 };  // CO2 sensors
 
@@ -143,7 +142,6 @@ class ZehnderRF : public Component, public fan::Fan {
   Config config_;
 
   uint32_t lastFanQuery_{0};
-  uint32_t lastKeepAlive_{0};
   std::function<void(void)> onReceiveTimeout_ = NULL;
 
   uint32_t msgSendTime_{0};
