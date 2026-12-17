@@ -207,7 +207,11 @@ void ZehnderRF::loop(void) {
     case StateIdle:
       if (newSetting == true) {
         this->setSpeed(newSpeed, newTimer);
-      } else {
+      } else if (this->model_ != MODEL_COMFOFAN_S) {
+        // A ComfoFan S is disturbed by the periodic query: command 0x10 is "query with
+        // repeat", which makes the unit retransmit and briefly interrupts the fan. The
+        // dedicated ComfoFan S firmware never polls on a timer, so we don't either; state
+        // stays in sync from our own set commands (which the unit acknowledges).
         if ((millis() - this->lastFanQuery_) > this->interval_) {
           this->queryDevice();
         }
