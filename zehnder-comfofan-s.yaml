@@ -37,9 +37,12 @@ esp32:
 logger:
   level: INFO
 
-# No key on purpose: the user's dashboard / Home Assistant sets it after adoption.
+# Plaintext API, on purpose. With API encryption armed (encryption: {}) the board only counts
+# as "provisioned" once a key is set, which only Home Assistant's adoption does. A controller
+# like Homey never sets one, so the provisioning window would close the API ~10 min after boot
+# (DISCONNECT_REASON_PROVISIONING_CLOSED) and the device drops offline there. Without encryption
+# the board is provisioned as soon as it joins Wi-Fi, so the API stays reachable. Local-only.
 api:
-  encryption: {}
 
 ota:
   - platform: esphome
