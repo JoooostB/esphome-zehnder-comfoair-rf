@@ -11,13 +11,22 @@ permissions:
   pages: write
   id-token: write
 
-env:
-  TEMPLATE: zehnder-comfoair-rf.yaml
-  DEVICE: zehnder-comfoair
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The ComfoAir release template (the shipped product, web-flashable).
+          - template: zehnder-comfoair-rf.yaml
+            device: zehnder-comfoair
+          # The ComfoFan S variant (timed-boost control; already builds from local components).
+          - template: zehnder-comfofan-s.yaml
+            device: zehnder-comfofan-s
+    env:
+      TEMPLATE: ${{ matrix.template }}
+      DEVICE: ${{ matrix.device }}
     steps:
       - uses: actions/checkout@v7
 
@@ -42,6 +51,7 @@ jobs:
 
       # Build from the components in this checkout. The template points at
       # @v${project_version}, which does not exist yet on a PR or before the tag push.
+      # (The ComfoFan S variant already uses local components, so the override is a no-op there.)
       - name: Build
         run: |
           printf '<<: !include %s\n\nexternal_components:\n  - source:\n      type: local\n      path: components\n' "$TEMPLATE" > ci.yaml
@@ -65,26 +75,45 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: firmware
+          name: firmware-${{ matrix.device }}
           path: dist/*.bin
 
-      # Builds both channels: this tag's fresh bin plus the other channel's bin
-      # from its GitHub Release. Same script as pages.yml.
+  release:
+    # One GitHub Release (both device bins) and one Pages site per tag, after both builds pass.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version
+        run: |
+          ver=$(grep -E '^\s*project_version:' zehnder-comfoair-rf.yaml | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "project_version=$ver" >> "$GITHUB_ENV"
+
+      - name: Download firmware
+        uses: actions/download-artifact@v7
+        with:
+          pattern: firmware-*
+          merge-multiple: true
+          path: dist
+
+      # Builds both channels: this tag's fresh bin plus the other channel's bin from its GitHub
+      # Release. Same script as pages.yml. The web flasher is the ComfoAir product only; the
+      # ComfoFan S image is published to the Release for download but has no flasher page.
       - name: Assemble site
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           LOCAL_TAG: ${{ github.ref_name }}
-        run: LOCAL_BIN="dist/${DEVICE}-${project_version}.factory.bin" .github/scripts/assemble-site.sh
+          DEVICE: zehnder-comfoair
+        run: LOCAL_BIN="dist/zehnder-comfoair-${project_version}.factory.bin" .github/scripts/assemble-site.sh
 
       - uses: actions/upload-pages-artifact@v5
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           path: site
 
       - uses: softprops/action-gh-release@v3
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: dist/*.bin
           generate_release_notes: true
@@ -93,7 +122,7 @@ jobs:
 
   deploy-pages:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: release
     runs-on: ubuntu-latest
     concurrency:
       group: github-pages
