@@ -32,6 +32,10 @@ typedef struct __attribute__((packed)) {
 } RfPayloadFanSetSpeed;
 
 typedef struct __attribute__((packed)) {
+  uint8_t voltage;
+} RfPayloadFanSetVoltage;
+
+typedef struct __attribute__((packed)) {
   uint8_t speed;
   uint8_t timer;
 } RfPayloadFanSetTimer;
@@ -47,6 +51,7 @@ typedef struct __attribute__((packed)) {
 
   union {
     uint8_t parameters[9];                           // 0x07 - 0x0F Depends on command
+    RfPayloadFanSetVoltage setVoltage;               // Command 0x01
     RfPayloadFanSetSpeed setSpeed;                   // Command 0x02
     RfPayloadFanSetTimer setTimer;                   // Command 0x03
     RfPayloadNetworkJoinRequest networkJoinRequest;  // Command 0x04
@@ -202,7 +207,10 @@ void ZehnderRF::loop(void) {
     case StateIdle:
       if (newSetting == true) {
         this->setSpeed(newSpeed, newTimer);
-      } else {
+      } else if (this->model_ != MODEL_COMFOFAN_S) {
+        // A ComfoFan S is disturbed by the periodic query (0x10 is "query with repeat"), and it
+        // holds its timed boost on its own, so we neither poll nor re-send it: nothing to do
+        // here until the user acts.
         if ((millis() - this->lastFanQuery_) > this->interval_) {
           this->queryDevice();
         }
@@ -386,9 +394,16 @@ void ZehnderRF::rfHandleReceived(const uint8_t *const pData, const uint8_t dataL
             ESP_LOGD(TAG, "Received fan settings; speed: 0x%02X voltage: %i timer: %i",
                      pResponse->payload.fanSettings.speed, pResponse->payload.fanSettings.voltage,
                      pResponse->payload.fanSettings.timer);
-            this->rfComplete();
 
             this->rfComplete();
+
+            if (this->model_ == MODEL_COMFOFAN_S) {
+              // The settings frame is the ComfoFan S's acknowledgement; it needs no
+              // further reply. The 0x05 frame below is an undocumented ComfoAir-only
+              // step and makes the ComfoFan S revert the speed.
+              this->state_ = StateIdle;
+              break;
+            }
 
             (void) memset(this->_txFrame, 0, FAN_FRAMESIZE);  // Clear frame data
 
@@ -493,6 +508,15 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
 
   ESP_LOGD(TAG, "Set speed: 0x%02X; Timer %u minutes", speed, timer);
 
+  if (this->model_ == MODEL_COMFOFAN_S) {
+    // Nothing polls the ComfoFan S for its state, so record the speed we are commanding.
+    // Otherwise the published/queried speed never matches the request and the host config's
+    // reconciliation loop re-broadcasts every few seconds, which stutters the fan.
+    this->state = speed > 0;
+    this->speed = speed;
+    this->publish_state();
+  }
+
   if (this->state_ == StateIdle) {
     (void) memset(this->_txFrame, 0, FAN_FRAMESIZE);  // Clear frame data
 
@@ -503,7 +527,19 @@ void ZehnderRF::setSpeed(const uint8_t paramSpeed, const uint8_t paramTimer) {
     pFrame->tx_id = this->config_.fan_my_device_id;
     pFrame->ttl = FAN_TTL;
 
-    if (timer == 0) {
+    if (this->model_ == MODEL_COMFOFAN_S) {
+      // A ComfoFan S is a timed-boost device: it honours a timer frame (0x03) from a timer
+      // remote and counts the duration down itself, holding the speed with no keep-alive. Send
+      // exactly what its own remote sends (confirmed from a captured working frame): identify as
+      // a timer remote (0x16) and broadcast (rx_id 0x00). The host config's software countdown
+      // returns the fan to its base speed when the boost ends.
+      pFrame->rx_id = FAN_TYPE_BROADCAST;       // 0x00, broadcast on the network
+      pFrame->tx_type = FAN_TYPE_TIMER_REMOTE;  // 0x16
+      pFrame->command = FAN_FRAME_SETTIMER;
+      pFrame->parameter_count = sizeof(RfPayloadFanSetTimer);
+      pFrame->payload.setTimer.speed = speed;
+      pFrame->payload.setTimer.timer = timer;
+    } else if (timer == 0) {
       pFrame->command = FAN_FRAME_SETSPEED;
       pFrame->parameter_count = sizeof(RfPayloadFanSetSpeed);
       pFrame->payload.setSpeed.speed = speed;
